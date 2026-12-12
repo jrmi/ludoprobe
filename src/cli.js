@@ -19,8 +19,8 @@ import { openaiClient } from './llm/openai.js';
 import { mockClient } from './llm/mock.js';
 
 const HELP = `Usage:
-  playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai|mock] [--model gpt-5-mini]
-                 [--reasoning low|medium|high] [--concurrency 4] [--advise] [--option key=value]... [--out dir]
+  playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai|mock] [--model gpt-5.4-mini]
+                 [--reasoning low|medium|high] [--concurrency 4] [--advise] [--advisor-model <model>] [--option key=value]... [--out dir]
   playtester report <run dir>
   playtester advise <run dir> --llm openai|mock [--model ...]
 
@@ -48,11 +48,11 @@ async function loadGame(path) {
   return game;
 }
 
-function makeLlm(args) {
+function makeLlm(args, model = args.model) {
   if (!args.llm) return null;
   if (args.llm === 'mock') return mockClient();
   if (args.llm === 'openai') {
-    return openaiClient({ model: args.model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache') });
+    return openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache') });
   }
   throw new Error(`Unknown --llm ${args.llm} (openai or mock)`);
 }
@@ -105,7 +105,8 @@ async function run(args) {
 
   const runInfo = { game: resolve(args.game), date, command: `playtester ${process.argv.slice(2).join(' ')}`, batches, llmName: llm?.name, llmUsage: llm?.usage };
   await writeFile(join(out, 'results.jsonl'), results.map((r) => JSON.stringify(r)).join('\n'));
-  await finish({ game, runInfo, results, out, llm: args.advise ? llm : null });
+  const advisor = args.advise && (args['advisor-model'] ? makeLlm(args, args['advisor-model']) : llm);
+  await finish({ game, runInfo, results, out, llm: advisor || null });
 }
 
 async function finish({ game, runInfo, results, out, llm, advice = null }) {
@@ -115,8 +116,8 @@ async function finish({ game, runInfo, results, out, llm, advice = null }) {
     process.stderr.write('▶ Analysis and advice (LLM)\n');
     const debriefs = results.flatMap((r) => Object.entries(r.debriefs ?? {}).map(([role, d]) => ({ batch: r.batchName, role, outcome: r.outcome, reason: r.reason, ...d })));
     advice = await advise({ llm, game, aggregates, checks, debriefs });
-    runInfo.llmUsage = llm.usage;
-    runInfo.llmName = llm.name;
+    runInfo.advisorName = llm.name;
+    runInfo.advisorUsage = llm.usage;
   }
   if (advice) await writeFile(join(out, 'advice.json'), JSON.stringify(advice, null, 2));
   await writeFile(join(out, 'run.json'), JSON.stringify(runInfo, null, 2));
@@ -164,7 +165,7 @@ try {
     await finish({ ...loaded, out: resolve(dir) });
   } else if (command === 'advise') {
     const loaded = await loadRun(resolve(dir));
-    await finish({ ...loaded, advice: null, out: resolve(dir), llm: makeLlm(args) ?? (() => { throw new Error('--llm is required'); })() });
+    await finish({ ...loaded, advice: null, out: resolve(dir), llm: makeLlm(args, args['advisor-model'] ?? args.model) ?? (() => { throw new Error('--llm is required'); })() });
   } else process.stdout.write(`${HELP}\n`);
 } catch (error) {
   process.stderr.write(`Error: ${error.message}\n`);

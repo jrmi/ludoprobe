@@ -32,10 +32,12 @@ export function openaiClient({ model, apiKey = process.env.OPENAI_API_KEY, baseU
     name: `openai:${model}`,
     usage,
     /** @returns {Promise<object>} the parsed JSON object matching `schema` */
-    async json({ system, user, schemaName, schema }) {
+    async json({ system, user, schemaName, schema, cacheKey }) {
       const body = {
         model,
         instructions: system,
+        // Same key for calls sharing the long system prompt (rules): helps the API reuse its prompt cache.
+        ...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
         input: user,
         text: { format: { type: 'json_schema', name: schemaName, schema, strict: true } },
         ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),

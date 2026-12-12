@@ -76,6 +76,7 @@ export function llmPlayer({ game, role, llm, config }) {
         system,
         user,
         schemaName: 'decision',
+        cacheKey: `${game.id}:${role}`,
         schema: {
           type: 'object',
           additionalProperties: false,
@@ -101,6 +102,7 @@ export function llmPlayer({ game, role, llm, config }) {
         system,
         user,
         schemaName: 'debrief',
+        cacheKey: `${game.id}:${role}`,
         schema: {
           type: 'object',
           additionalProperties: false,

@@ -25,7 +25,7 @@ Put your key in `playtester/.env` (git-ignored):
 OPENAI_API_KEY=sk-...
 ```
 
-Then use `--llm openai` (`--model`, default `gpt-5-mini` or `$PLAYTESTER_MODEL`; `--reasoning low|medium|high` for reasoning models). It calls the Responses API with Structured Outputs. Responses are cached in `.playtest-cache/` (keyed by the full request), so re-running the same seeds costs nothing. `--no-cache` disables the cache.
+Then use `--llm openai` (`--model`, default `gpt-5.4-mini`, or `PLAYTESTER_MODEL` in `.env`; `--reasoning low|medium|high` for reasoning models). `--advisor-model` picks a different (stronger) model for the single advice call. Run bots and LLM batches in the same run with `--advise`, so the advisor sees both the volume statistics and the LLM debriefs. It calls the Responses API with Structured Outputs. Responses are cached in `.playtest-cache/` (keyed by the full request), so re-running the same seeds costs nothing. `--no-cache` disables the cache.
 
 ## Commands
 
