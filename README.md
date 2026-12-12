@@ -74,7 +74,7 @@ export default {
     };
   },
 
-  rules(role) { return 'Full rules text for this role ("designer" for the advisor)'; },
+  rules(role, options) { return 'Full rules text for this role ("designer" for the advisor), including any rule variant in options'; },
   roleBriefs: { hero: 'You play the hero…' },                    // optional
   configs: { solo: { label: 'Solo', roles: ['hero'] } },          // player setups
   bots: { hero: { greedy: { card: (decision) => 'a12', plan: … } } },  // per role, per decision kind (or one function)

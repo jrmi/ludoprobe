@@ -12,15 +12,17 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runBatch } from './runner.js';
-import { aggregateBatch, checkTargets } from './stats.js';
+import { aggregateBatch, checkTargets, targetScore } from './stats.js';
 import { renderReport } from './report.js';
 import { advise } from './advisor.js';
 import { openaiClient } from './llm/openai.js';
 import { mockClient } from './llm/mock.js';
+import { createBudget, openaiSpendSince, BudgetExceeded } from './llm/budget.js';
 
 const HELP = `Usage:
   playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai|mock] [--model gpt-5.4-mini]
                  [--reasoning low|medium|high] [--concurrency 4] [--advise] [--advisor-model <model>] [--option key=value]... [--out dir]
+  playtester sweep --game <game module> --variants <file.json> [--batch <spec>]... [--games 200] [--only a,b] [--show win,turns]
   playtester report <run dir>
   playtester advise <run dir> --llm openai|mock [--model ...]
 
@@ -48,11 +50,34 @@ async function loadGame(path) {
   return game;
 }
 
-function makeLlm(args, model = args.model) {
+const BUDGET_FILE = new URL('../.playtest-spend.jsonl', import.meta.url).pathname;
+let budget = null;
+
+/**
+ * The spending limit (USD) comes from PLAYTESTER_BUDGET_USD (default 22). The ledger lives in
+ * playtester/.playtest-spend.jsonl and is shared by every run. When the key can read the
+ * organisation costs, the ledger is first raised to the real spend since PLAYTESTER_BUDGET_SINCE.
+ */
+async function getBudget() {
+  if (budget) return budget;
+  budget = createBudget({ file: BUDGET_FILE, limitUsd: Number(process.env.PLAYTESTER_BUDGET_USD ?? 22) });
+  const since = process.env.PLAYTESTER_BUDGET_SINCE;
+  if (since) {
+    const real = await openaiSpendSince(new Date(since));
+    if (real === null) process.stderr.write('  (the API key cannot read organisation costs: relying on the local ledger)\n');
+    else if (real > budget.spent()) {
+      budget.record({ note: 'sync with OpenAI costs API', usd: real - budget.spent() });
+    }
+  }
+  process.stderr.write(`  Budget: ${budget.spent().toFixed(2)} $ spent of ${budget.limitUsd} $\n`);
+  return budget;
+}
+
+async function makeLlm(args, model = args.model) {
   if (!args.llm) return null;
   if (args.llm === 'mock') return mockClient();
   if (args.llm === 'openai') {
-    return openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache') });
+    return openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
   }
   throw new Error(`Unknown --llm ${args.llm} (openai or mock)`);
 }
@@ -74,7 +99,7 @@ function parseBatch(spec, game, defaultGames) {
 async function run(args) {
   if (!args.game) throw new Error('--game is required');
   const game = await loadGame(args.game);
-  const llm = makeLlm(args);
+  const llm = await makeLlm(args);
   const defaultGames = Number(args.games ?? 200);
   let batches = args.batch.map((spec) => parseBatch(spec, game, defaultGames));
   if (!batches.length) batches = Object.keys(game.configs ?? { default: {} }).map((config) => parseBatch(config, game, defaultGames));
@@ -105,8 +130,74 @@ async function run(args) {
 
   const runInfo = { game: resolve(args.game), date, command: `playtester ${process.argv.slice(2).join(' ')}`, batches, llmName: llm?.name, llmUsage: llm?.usage };
   await writeFile(join(out, 'results.jsonl'), results.map((r) => JSON.stringify(r)).join('\n'));
-  const advisor = args.advise && (args['advisor-model'] ? makeLlm(args, args['advisor-model']) : llm);
+  const advisor = args.advise && (args['advisor-model'] ? await makeLlm(args, args['advisor-model']) : llm);
   await finish({ game, runInfo, results, out, llm: advisor || null });
+}
+
+/**
+ * Plays the same panel of batches on every rule variant and ranks the variants by distance to the targets.
+ * Variants file: JSON object { name: options passed to play() }, e.g. { "base": {}, "hp34": { "variant": { "nemesisHp": 34 } } }.
+ * The panel is --batch specs, else the game's `panel`.
+ */
+async function sweep(args) {
+  if (!args.game || !args.variants) throw new Error('sweep needs --game and --variants <file.json>');
+  const game = await loadGame(args.game);
+  const variants = JSON.parse(await readFile(resolve(args.variants), 'utf8'));
+  const llm = await makeLlm(args);
+  const specs = args.batch.length ? args.batch : game.panel ?? Object.keys(game.configs ?? {});
+  const defaultGames = Number(args.games ?? 200);
+  const panel = specs.map((spec) => parseBatch(spec, game, defaultGames));
+  const only = args.only ? new Set(String(args.only).split(',')) : null;
+  const date = new Date().toISOString().replace(/\..*/, '').replace('T', ' ');
+  const out = resolve(args.out ?? join('playtest-out', `sweep-${date.replace(/[: ]/g, '-')}`));
+  await mkdir(out, { recursive: true });
+
+  const rows = [];
+  for (const [name, variantOptions] of Object.entries(variants)) {
+    if (only && !only.has(name)) continue;
+    const aggregates = [];
+    for (const batch of panel) {
+      const run = { ...batch, seedStart: Number(args['seed-start'] ?? 0), options: variantOptions };
+      const usesLlm = Object.values(batch.players).includes('llm');
+      const results = await runBatch(game, run, { llm, concurrency: usesLlm ? Number(args.concurrency ?? 4) : 1 });
+      aggregates.push(aggregateBatch(game, run, results));
+      if (usesLlm) {
+        for (const r of results) r.batchName = batch.name;
+        await writeFile(join(out, `${name}.llm.jsonl`), results.map((r) => JSON.stringify(r)).join('\n'), { flag: 'a' });
+      }
+    }
+    const checks = checkTargets(game, aggregates);
+    const score = targetScore(checks);
+    rows.push({ name, options: variantOptions, score, aggregates, checks });
+    process.stderr.write(`▶ ${name}: score ${score.toFixed(2)} · ${aggregates.map((a) => `${a.batch.name} ${Math.round(((a.outcomes.win ?? 0) / a.games) * 100)}%`).join(' · ')}\n`);
+  }
+  rows.sort((a, b) => a.score - b.score);
+
+  const metricKeys = String(args.show ?? 'win,turns').split(',');
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const cell = (agg, key) => {
+    const m = agg.metrics[key];
+    if (!m?.n) return '–';
+    const def = game.metrics?.find((x) => x.key === key);
+    return def?.kind === 'rate' || def?.kind === 'ratio' ? pct(m.mean) : m.mean.toFixed(1);
+  };
+  const lines = [`# Sweep · ${game.title ?? game.id} · ${date}`, '', `Panel: ${panel.map((b) => `${b.name} (${b.games})`).join(', ')}`, '', 'Score = summed distance to the design targets (0 = all met; lower is better).', ''];
+  lines.push(`| Variant | Score | ${panel.map((b) => metricKeys.map((k) => `${b.name} ${k}`).join(' | ')).join(' | ')} | Losses (first batch) |`);
+  lines.push(`|---|---:|${panel.map(() => metricKeys.map(() => '---:').join('|')).join('|')}|---|`);
+  for (const row of rows) {
+    const losses = Object.entries(row.aggregates[0].lossReasons).map(([r, n]) => `${r} ${n}`).join(', ');
+    lines.push(`| ${row.name} | ${row.score.toFixed(2)} | ${row.aggregates.map((a) => metricKeys.map((k) => cell(a, k)).join(' | ')).join(' | ')} | ${losses} |`);
+  }
+  lines.push('', '## Missed targets per variant', '');
+  for (const row of rows) {
+    const missed = row.checks.filter((c) => c.status === 'low' || c.status === 'high');
+    lines.push(`- **${row.name}** \`${JSON.stringify(row.options)}\`: ${missed.length ? missed.map((c) => `${c.target.label} [${c.batch}] = ${typeof c.value === 'number' ? Math.round(c.value * 100) / 100 : c.value} (${c.status})`).join('; ') : 'none'}`);
+  }
+  await writeFile(join(out, 'sweep.md'), lines.join('\n'));
+  await writeFile(join(out, 'sweep.json'), JSON.stringify(rows.map(({ aggregates, ...row }) => ({ ...row, batches: aggregates.map((a) => ({ name: a.batch.name, games: a.games, outcomes: a.outcomes, lossReasons: a.lossReasons, metrics: Object.fromEntries(Object.entries(a.metrics).map(([k, { values, ...m }]) => [k, m])) })) })), null, 1));
+  process.stdout.write(`${lines.join('\n')}\n`);
+  if (llm?.usage) process.stderr.write(`LLM: ${llm.usage.calls} calls, ${llm.usage.usd?.toFixed(2) ?? '?'} $\n`);
+  process.stderr.write(`\nSweep: ${join(out, 'sweep.md')}\n`);
 }
 
 async function finish({ game, runInfo, results, out, llm, advice = null }) {
@@ -160,12 +251,13 @@ const args = parseArgs(process.argv.slice(2));
 const [command, dir] = args._;
 try {
   if (command === 'run') await run(args);
+  else if (command === 'sweep') await sweep(args);
   else if (command === 'report') {
     const loaded = await loadRun(resolve(dir));
     await finish({ ...loaded, out: resolve(dir) });
   } else if (command === 'advise') {
     const loaded = await loadRun(resolve(dir));
-    await finish({ ...loaded, advice: null, out: resolve(dir), llm: makeLlm(args, args['advisor-model'] ?? args.model) ?? (() => { throw new Error('--llm is required'); })() });
+    await finish({ ...loaded, advice: null, out: resolve(dir), llm: (await makeLlm(args, args['advisor-model'] ?? args.model)) ?? (() => { throw new Error('--llm is required'); })() });
   } else process.stdout.write(`${HELP}\n`);
 } catch (error) {
   process.stderr.write(`Error: ${error.message}\n`);

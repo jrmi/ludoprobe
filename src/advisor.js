@@ -33,6 +33,7 @@ export async function advise({ llm, game, aggregates, checks, debriefs }) {
     system: [SYSTEM, game.language && `Write every free-text field in ${game.language}.`].filter(Boolean).join('\n'),
     user,
     schemaName: 'advice',
+    maxOutputTokens: 8000,
     schema: {
       type: 'object',
       additionalProperties: false,

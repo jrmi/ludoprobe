@@ -2,3 +2,4 @@ node_modules/
 playtest-out/
 .playtest-cache/
 .env
+.playtest-spend.jsonl

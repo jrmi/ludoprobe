@@ -10,7 +10,7 @@ import { makePlayer } from './players.js';
 export async function playGame(game, { seed, config, players: specs, llm, options = {}, debrief = true }) {
   const roles = game.configs?.[config]?.roles ?? Object.keys(specs);
   const players = {};
-  for (const role of roles) players[role] = makePlayer(specs[role] ?? game.defaultBots?.[role] ?? 'random', { game, role, seed, llm, config });
+  for (const role of roles) players[role] = makePlayer(specs[role] ?? game.defaultBots?.[role] ?? 'random', { game, role, seed, llm, config, options });
   const reference = Object.fromEntries(roles.map((role) => [role, game.defaultBots?.[role] && game.bots?.[role]?.[game.defaultBots[role]]]));
 
   const generator = game.play({ seed, config, ...options });

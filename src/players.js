@@ -52,10 +52,10 @@ If a rule seems unclear or an option inconsistent, say so in "reason": it is val
 const languageLine = (game) => (game.language ? `Write every free-text field in ${game.language}.` : '');
 
 /**
- * @param {{game: object, role: string, llm: object, config: string}} options
+ * @param {{game: object, role: string, llm: object, config: string, options?: object}} params `options` are the play() options (rule variant), passed to game.rules
  */
-export function llmPlayer({ game, role, llm, config }) {
-  const system = [PREAMBLE, languageLine(game), game.roleBriefs?.[role] ?? `You play the role "${role}".`, `Configuration: ${game.configs?.[config]?.label ?? config}`, '# Rules', game.rules(role)].filter(Boolean).join('\n\n');
+export function llmPlayer({ game, role, llm, config, options = {} }) {
+  const system = [PREAMBLE, languageLine(game), game.roleBriefs?.[role] ?? `You play the role "${role}".`, `Configuration: ${game.configs?.[config]?.label ?? config}`, '# Rules', game.rules(role, options)].filter(Boolean).join('\n\n');
   let memo = '';
   const history = [];
   return {
@@ -123,11 +123,11 @@ export function llmPlayer({ game, role, llm, config }) {
 }
 
 /** Builds the player for one role from a spec: 'random', 'llm' or a bot name. */
-export function makePlayer(spec, { game, role, seed, llm, config }) {
+export function makePlayer(spec, { game, role, seed, llm, config, options }) {
   if (spec === 'random') return randomPlayer(`${seed}-${role}`);
   if (spec === 'llm') {
     if (!llm) throw new Error('An LLM player needs --llm');
-    return llmPlayer({ game, role, llm, config });
+    return llmPlayer({ game, role, llm, config, options });
   }
   return botPlayer(game, role, spec, `${seed}-${role}`);
 }

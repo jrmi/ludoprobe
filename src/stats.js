@@ -70,6 +70,7 @@ export function checkTargets(game, aggregates) {
   for (const target of game.targets ?? []) {
     for (const agg of aggregates) {
       if (target.config && target.config !== agg.batch.config) continue;
+      if (target.players && Object.entries(target.players).some(([role, player]) => agg.batch.players[role] !== player)) continue;
       let value;
       let n;
       let interval = null;
@@ -96,4 +97,21 @@ export function checkTargets(game, aggregates) {
     }
   }
   return checks;
+}
+
+/**
+ * Distance of a set of checks to the design targets: 0 when every judged target is met.
+ * Each miss counts its gap divided by the target's tolerance (default: the band width, at least 0.1),
+ * times its weight. Unjudged targets (too few games) are ignored.
+ */
+export function targetScore(checks) {
+  let score = 0;
+  for (const c of checks) {
+    if (c.status === 'ok' || c.status === 'n/a') continue;
+    const { min, max, weight = 1 } = c.target;
+    const tolerance = c.target.tolerance ?? Math.max(min !== undefined && max !== undefined ? max - min : 0, 0.1);
+    const gap = c.status === 'low' ? min - c.value : c.value - max;
+    score += weight * (gap / tolerance);
+  }
+  return score;
 }
