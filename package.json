@@ -1,0 +1,10 @@
+{
+  "name": "playtester",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Game-agnostic playtest bench: plays a rules engine with scripted bots or LLM players, then reports statistics, charts and design advice.",
+  "bin": { "playtester": "src/cli.js" },
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" }
+}
