@@ -1,4 +1,5 @@
 import { searchPlayer } from './search.js';
+import { BudgetExceeded } from './llm/budget.js';
 
 /**
  * Players: anything with `choose(decision) → {choice, reason?}`. A new player is built for every game.
@@ -75,11 +76,12 @@ export function llmPlayer({ game, role, llm, config, options = {} }) {
         '## Options',
         ...decision.options.map((option) => `- ${option.id} : ${option.label}`),
       ].filter(Boolean).join('\n');
-      const answer = await llm.json({
+      const request = (maxOutputTokens) => llm.json({
         system,
         user,
         schemaName: 'decision',
         cacheKey: `${game.id}:${role}`,
+        maxOutputTokens,
         schema: {
           type: 'object',
           additionalProperties: false,
@@ -87,6 +89,21 @@ export function llmPlayer({ game, role, llm, config, options = {} }) {
           properties: { reason: { type: 'string' }, memo: { type: 'string' }, choice: { type: 'string', enum: ids } },
         },
       });
+      let answer;
+      try {
+        answer = await request(2500);
+      } catch (error) {
+        if (error instanceof BudgetExceeded) throw error;
+        try {
+          answer = await request(6000);
+        } catch (retryError) {
+          if (retryError instanceof BudgetExceeded) throw retryError;
+          // One bad answer must not end the batch: play the reference bot's move and say so.
+          const bot = game.defaultBots?.[role] && game.bots?.[role]?.[game.defaultBots[role]];
+          const handler = bot && (typeof bot === 'function' ? bot : bot[decision.kind]);
+          return { choice: handler ? handler(decision) : ids[0], reason: `(LLM error, bot move played: ${String(retryError.message).slice(0, 120)})`, fallback: true };
+        }
+      }
       memo = answer.memo;
       history.push(`T${decision.turn ?? '?'} ${decision.kind}: ${decision.options.find((o) => o.id === answer.choice)?.label} — ${answer.reason}`);
       return { choice: answer.choice, reason: answer.reason };
@@ -106,6 +123,7 @@ export function llmPlayer({ game, role, llm, config, options = {} }) {
         user,
         schemaName: 'debrief',
         cacheKey: `${game.id}:${role}`,
+        maxOutputTokens: 5000,
         schema: {
           type: 'object',
           additionalProperties: false,
