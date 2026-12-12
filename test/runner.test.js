@@ -26,3 +26,11 @@ test('LLM players only pick legal options and record their reasons and agreement
   assert.ok(result.decisions.every((d) => ['bank', 'risk'].includes(d.choice) && typeof d.reason === 'string' && typeof d.botAgrees === 'boolean'));
   assert.ok(result.debriefs.player.suggestions);
 });
+
+test('the Monte-Carlo expert beats always banking', async () => {
+  const batch = (player) => ({ name: player, config: 'solo', players: { player }, games: 40 });
+  const expert = await runBatch(race, batch('mc4'));
+  const cautious = await runBatch(race, batch('cautious'));
+  const wins = (results) => results.filter((r) => r.outcome === 'win').length;
+  assert.ok(wins(expert) > wins(cautious));
+});

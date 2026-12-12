@@ -1,9 +1,12 @@
+import { searchPlayer } from './search.js';
+
 /**
  * Players: anything with `choose(decision) → {choice, reason?}`. A new player is built for every game.
  *
  * - bot:<name>  a scripted player provided by the game (`game.bots[role][name]`)
  * - random      uniform among legal options
  * - llm         asks the LLM client, constrained to the legal option ids
+ * - mc, mc<n>  Monte-Carlo search with n rollouts per option (see search.js)
  */
 
 /** Small seeded generator so random players are reproducible. */
@@ -122,9 +125,11 @@ export function llmPlayer({ game, role, llm, config, options = {} }) {
   };
 }
 
-/** Builds the player for one role from a spec: 'random', 'llm' or a bot name. */
+/** Builds the player for one role from a spec: 'random', 'llm', 'mc' / 'mc<rollouts>' or a bot name. */
 export function makePlayer(spec, { game, role, seed, llm, config, options }) {
   if (spec === 'random') return randomPlayer(`${seed}-${role}`);
+  const mc = /^mc(\d+)?$/.exec(spec);
+  if (mc) return searchPlayer({ game, seed, config, options, rollouts: Number(mc[1] ?? 8) });
   if (spec === 'llm') {
     if (!llm) throw new Error('An LLM player needs --llm');
     return llmPlayer({ game, role, llm, config, options });

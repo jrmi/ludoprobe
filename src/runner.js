@@ -15,13 +15,14 @@ export async function playGame(game, { seed, config, players: specs, llm, option
 
   const generator = game.play({ seed, config, ...options });
   const decisions = [];
+  const history = [];
   let step = generator.next();
   while (!step.done) {
     const decision = step.value;
     const player = players[decision.role];
     if (!player) throw new Error(`No player for role "${decision.role}"`);
     const ids = decision.options.map((option) => option.id);
-    const { choice, reason } = await player.choose(decision);
+    const { choice, reason } = await player.choose(decision, { history: [...history] });
     if (!ids.includes(choice)) throw new Error(`Illegal choice "${choice}" for ${decision.role}/${decision.kind}`);
     const record = { turn: decision.turn, role: decision.role, kind: decision.kind, options: ids.length, choice, index: ids.indexOf(choice), label: decision.options[ids.indexOf(choice)].label };
     if (reason) record.reason = reason;
@@ -30,6 +31,7 @@ export async function playGame(game, { seed, config, players: specs, llm, option
     const handler = bot && (typeof bot === 'function' ? bot : bot[decision.kind]);
     if (handler && !player.kind.startsWith('bot:') && ids.length > 1) record.botAgrees = handler(decision) === choice;
     decisions.push(record);
+    history.push(choice);
     step = generator.next(choice);
   }
   const result = step.value;
