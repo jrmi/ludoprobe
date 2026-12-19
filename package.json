@@ -1,6 +1,7 @@
 {
   "name": "playtester",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Game-agnostic playtest bench: plays a rules engine with scripted bots or LLM players, then reports statistics, charts and design advice.",
