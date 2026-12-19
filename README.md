@@ -1,4 +1,4 @@
-# playtester
+# Ludo Probe
 
 A game-agnostic playtest bench. You give it a small **rules engine** for your game. It plays many games with scripted bots and a few with **LLM players**, then writes a report: design-target checks, charts, decision statistics, player debriefs and LLM design advice.
 
@@ -23,7 +23,7 @@ Open the `report.html` printed at the end (in `playtest-out/<date>/` unless `--o
 
 ### With OpenAI
 
-Put your key in `playtester/.env` (git-ignored):
+Put your key in `ludoprobe/.env` (git-ignored):
 
 ```
 OPENAI_API_KEY=sk-...
@@ -34,7 +34,7 @@ Then pick one of the two LLM modes:
 | | `--llm openai-decisions` (cheaper, faster) | `--llm openai` |
 |---|---|---|
 | API | [Decisions API](https://developers.openai.com/api/docs/guides/decisions) `POST /v1/decisions` (GA since 2026-10-22) | Responses API with Structured Outputs |
-| Model | `gpt-6-luna` (the only one supported; `--decisions-model` or `PLAYTESTER_DECISIONS_MODEL`) | `--model`, default `gpt-5.4-mini` (or `PLAYTESTER_MODEL`) |
+| Model | `gpt-6-luna` (the only one supported; `--decisions-model` or `LUDOPROBE_DECISIONS_MODEL`) | `--model`, default `gpt-5.4-mini` (or `LUDOPROBE_MODEL`) |
 | Price per move | input only: 0.10 $ / 1M tokens, 0.01 $ / 1M cached; **no output tokens billed** | input + output tokens (0.75 $ / 4.5 $ per 1M for gpt-5.4-mini), reasoning included |
 | Speed | fast: no text generated | slower: a reason and a memo are written for every move |
 | Reason per move | none (the report shows the API's confidence) | yes, plus a memo carried to the next decision |
@@ -78,10 +78,10 @@ In Decisions mode, the rules and role brief are sent as a developer message with
 ## Commands
 
 ```
-playtester run --game <module> [--batch <spec>]... [--games 200] [--llm openai-decisions|openai|mock|mock-decisions] [--model ...] [--no-text]
+ludoprobe run --game <module> [--batch <spec>]... [--games 200] [--llm openai-decisions|openai|mock|mock-decisions] [--model ...] [--no-text]
                [--reasoning ...] [--concurrency 4] [--advise] [--option key=value]... [--seed-start 0] [--out dir]
-playtester report <run dir>     # rebuild report.html from the saved results
-playtester advise <run dir> --llm openai   # add LLM advice to a finished run
+ludoprobe report <run dir>     # rebuild report.html from the saved results
+ludoprobe advise <run dir> --llm openai   # add LLM advice to a finished run
 ```
 
 **Batch spec**: `<config>[:<role>=<player>,...][:<games>][:<name>]`. A player is one of the game's bot names, `random`, `mc` / `mc<rollouts>` (Monte-Carlo expert, 8 rollouts per option by default), or `llm`. Roles left out use the game's `defaultBots`. Without `--batch`, every config runs with the default bots.
@@ -135,9 +135,9 @@ export default {
 };
 ```
 
-**Sweeps.** `playtester sweep --variants variants.json` plays the same panel (`--batch` specs, else `game.panel`) on every variant (`{ "name": { ...options passed to play() } }`) and ranks them by distance to the targets (`sweep.md`, `sweep.json`). Targets may name the players they apply to (`players: { hero: 'greedy' }`); a miss counts its gap divided by `tolerance` (default: the band width), times `weight`.
+**Sweeps.** `ludoprobe sweep --variants variants.json` plays the same panel (`--batch` specs, else `game.panel`) on every variant (`{ "name": { ...options passed to play() } }`) and ranks them by distance to the targets (`sweep.md`, `sweep.json`). Targets may name the players they apply to (`players: { hero: 'greedy' }`); a miss counts its gap divided by `tolerance` (default: the band width), times `weight`.
 
-**Budget.** Every OpenAI call is priced (see `src/llm/budget.js`) and appended to `.playtest-spend.jsonl`; calls are refused before `PLAYTESTER_BUDGET_USD` (default 22). With an admin key in `OPENAI_USAGE_KEY` and `PLAYTESTER_BUDGET_SINCE=<date>`, each run first raises the ledger to the real spend from the costs API.
+**Budget.** Every OpenAI call is priced (see `src/llm/budget.js`) and appended to `.playtest-spend.jsonl`; calls are refused before `LUDOPROBE_BUDGET_USD` (default 22). With an admin key in `OPENAI_USAGE_KEY` and `LUDOPROBE_BUDGET_SINCE=<date>`, each run first raises the ledger to the real spend from the costs API.
 
 Guidelines for engines:
 

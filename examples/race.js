@@ -1,5 +1,5 @@
 /**
- * Smallest possible game for the playtester: a dice race to 30.
+ * Smallest possible game for Ludo Probe: a dice race to 30.
  * Each turn the player rolls a die, then chooses to bank the roll or risk a reroll (a 1 loses the turn).
  * The game is lost if it takes more than 8 turns. It shows the whole contract in one page.
  */

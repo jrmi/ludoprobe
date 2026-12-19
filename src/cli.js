@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * playtester run    --game <path/to/game.js> [--batch spec]... [options]
- * playtester report <run dir>                     rebuild report.html from saved results
- * playtester advise <run dir> --llm openai        add (or redo) the LLM advice on saved results
+ * ludoprobe run    --game <path/to/game.js> [--batch spec]... [options]
+ * ludoprobe report <run dir>                     rebuild report.html from saved results
+ * ludoprobe advise <run dir> --llm openai        add (or redo) the LLM advice on saved results
  *
  * Batch spec: <config>[:<role>=<player>,...][:<games>][:<name>]
  *   player = a bot name of the game, "random" or "llm". Missing roles use the game's default bots.
@@ -20,12 +20,12 @@ import { mockClient, mockDecisionsClient } from './llm/mock.js';
 import { createBudget, openaiSpendSince, BudgetExceeded } from './llm/budget.js';
 
 const HELP = `Usage:
-  playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai-decisions|openai|mock|mock-decisions]
+  ludoprobe run --game <game module> [--batch <spec>]... [--games 200] [--llm openai-decisions|openai|mock|mock-decisions]
                  [--model gpt-5.4-mini] [--decisions-model gpt-6-luna] [--no-text] [--no-ask] [--questionnaire]
                  [--reasoning low|medium|high] [--concurrency 4] [--advise] [--advisor-model <model>] [--option key=value]... [--out dir]
-  playtester sweep --game <game module> --variants <file.json> [--batch <spec>]... [--games 200] [--only a,b] [--show win,turns]
-  playtester report <run dir>
-  playtester advise <run dir> --llm openai|mock [--model ...]
+  ludoprobe sweep --game <game module> --variants <file.json> [--batch <spec>]... [--games 200] [--only a,b] [--show win,turns]
+  ludoprobe report <run dir>
+  ludoprobe advise <run dir> --llm openai|mock [--model ...]
 
 Batch spec: <config>[:<role>=<player>,...][:<games>][:<name>]   (player: bot name, random or llm)
 
@@ -61,14 +61,14 @@ const BUDGET_FILE = new URL('../.playtest-spend.jsonl', import.meta.url).pathnam
 let budget = null;
 
 /**
- * The spending limit (USD) comes from PLAYTESTER_BUDGET_USD (default 22). The ledger lives in
- * playtester/.playtest-spend.jsonl and is shared by every run. When the key can read the
- * organisation costs, the ledger is first raised to the real spend since PLAYTESTER_BUDGET_SINCE.
+ * The spending limit (USD) comes from LUDOPROBE_BUDGET_USD (default 22). The ledger lives in
+ * ludoprobe/.playtest-spend.jsonl and is shared by every run. When the key can read the
+ * organisation costs, the ledger is first raised to the real spend since LUDOPROBE_BUDGET_SINCE.
  */
 async function getBudget() {
   if (budget) return budget;
-  budget = createBudget({ file: BUDGET_FILE, limitUsd: Number(process.env.PLAYTESTER_BUDGET_USD ?? 22) });
-  const since = process.env.PLAYTESTER_BUDGET_SINCE;
+  budget = createBudget({ file: BUDGET_FILE, limitUsd: Number(process.env.LUDOPROBE_BUDGET_USD ?? 22) });
+  const since = process.env.LUDOPROBE_BUDGET_SINCE;
   if (since) {
     const real = await openaiSpendSince(new Date(since));
     if (real === null) process.stderr.write('  (the API key cannot read organisation costs: relying on the local ledger)\n');
@@ -86,11 +86,11 @@ async function makeLlm(args, model = args.model) {
   if (args.llm === 'mock-decisions') return withQuestions(mockDecisionsClient(), args);
   if (args.llm === 'openai-decisions') {
     // Moves through the Decisions API; debriefs and advice (free text) through the Responses API unless --no-text.
-    const textClient = args['no-text'] ? null : openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
-    return withQuestions(openaiDecisionsClient({ model: args['decisions-model'] ?? process.env.PLAYTESTER_DECISIONS_MODEL ?? 'gpt-6-luna', cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget(), textClient }), args);
+    const textClient = args['no-text'] ? null : openaiClient({ model: model ?? process.env.LUDOPROBE_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
+    return withQuestions(openaiDecisionsClient({ model: args['decisions-model'] ?? process.env.LUDOPROBE_DECISIONS_MODEL ?? 'gpt-6-luna', cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget(), textClient }), args);
   }
   if (args.llm === 'openai') {
-    return openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
+    return openaiClient({ model: model ?? process.env.LUDOPROBE_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
   }
   throw new Error(`Unknown --llm ${args.llm} (openai, openai-decisions, mock or mock-decisions)`);
 }
@@ -146,7 +146,7 @@ async function run(args) {
     process.stderr.write(`  ${((Date.now() - started) / 1000).toFixed(1)} s\n`);
   }
 
-  const runInfo = { game: resolve(args.game), date, command: `playtester ${process.argv.slice(2).join(' ')}`, batches, llmName: llm?.name, llmUsage: llm?.usage };
+  const runInfo = { game: resolve(args.game), date, command: `ludoprobe ${process.argv.slice(2).join(' ')}`, batches, llmName: llm?.name, llmUsage: llm?.usage };
   await writeFile(join(out, 'results.jsonl'), results.map((r) => JSON.stringify(r)).join('\n'));
   const advisor = args.advise && (args['advisor-model'] ? await makeLlm(args, args['advisor-model']) : llm);
   await finish({ game, runInfo, results, out, llm: advisor || null });
@@ -258,11 +258,17 @@ function printSummary(game, aggregates, checks) {
   }
 }
 
-// API keys live in playtester/.env (git-ignored), e.g. OPENAI_API_KEY=sk-...
+// API keys live in ludoprobe/.env (git-ignored), e.g. OPENAI_API_KEY=sk-...
 for (const file of [new URL('../.env', import.meta.url), resolve('.env')]) {
   try {
     process.loadEnvFile(file instanceof URL ? file.pathname : file);
   } catch {}
+}
+
+// Keep existing budget limits and model settings during the rename.
+for (const key of ["BUDGET_USD", "BUDGET_SINCE", "MODEL", "DECISIONS_MODEL", "PRICE"]) {
+  const legacy = process.env[`PLAYTESTER_${key}`];
+  if (legacy !== undefined) process.env[`LUDOPROBE_${key}`] ??= legacy;
 }
 
 const args = parseArgs(process.argv.slice(2));

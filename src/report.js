@@ -130,7 +130,7 @@ ${llmGames.map((r) => `<h3>Game ${esc(r.seed)} — ${esc(r.outcome)} (${esc(r.re
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Playtest · ${esc(game.title ?? game.id)} · ${esc(run.date)}</title>
+<title>Ludo Probe · ${esc(game.title ?? game.id)} · ${esc(run.date)}</title>
 <style>
 :root { color-scheme: light; --surface:#ffffff; --page:#f9f9f9; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2; --band:rgba(0,0,0,0.07); --good:#006c10; --critical:#c62f30; ${batchVars} --r0:#257de0; --r1:#f47230; --r2:#00b894; --r3:#f2a600; --r4:#ee7fac; }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --surface:#191919; --page:#0b0b0b; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --band:rgba(255,255,255,0.09); --good:#53c556; --critical:#eb6263; ${batchVarsDark} --r0:#338ced; --r1:#e76624; --r2:#00a888; --r3:#d28e05; --r4:#e24d8b; } }
@@ -151,7 +151,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; } svg text {
 pre { background: var(--surface); padding: 12px; overflow: auto; font-size: 12px; max-height: 500px; } details { margin: 10px 0; } summary { cursor: pointer; }
 .log li { margin-bottom: 6px; }
 </style></head><body><main>
-<h1>Playtest · ${esc(game.title ?? game.id)}</h1>
+<h1>Ludo Probe · ${esc(game.title ?? game.id)}</h1>
 <p class="note">${esc(run.date)} · ${results.length} games · command: <code>${esc(run.command)}</code></p>
 ${sections.join('\n')}
 </main></body></html>`;

@@ -8,7 +8,7 @@
  */
 import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 
-/** USD per 1M tokens: [input, cached input, output]. Override with PLAYTESTER_PRICE="in,cached,out". */
+/** USD per 1M tokens: [input, cached input, output]. Override with LUDOPROBE_PRICE="in,cached,out". */
 export const PRICES = {
   'gpt-5.4-mini': [0.75, 0.075, 4.5],
   'gpt-5.4-nano': [0.2, 0.02, 1.25],
@@ -21,9 +21,9 @@ export const PRICES = {
 export class BudgetExceeded extends Error {}
 
 export function priceFor(model) {
-  if (process.env.PLAYTESTER_PRICE) return process.env.PLAYTESTER_PRICE.split(',').map(Number);
+  if (process.env.LUDOPROBE_PRICE) return process.env.LUDOPROBE_PRICE.split(',').map(Number);
   const price = PRICES[model];
-  if (!price) throw new Error(`No price known for model "${model}": set PLAYTESTER_PRICE="input,cached,output" (USD per 1M tokens)`);
+  if (!price) throw new Error(`No price known for model "${model}": set LUDOPROBE_PRICE="input,cached,output" (USD per 1M tokens)`);
   return price;
 }
 
