@@ -1,3 +1,4 @@
+import { aggregateAnswers } from './questions.js';
 /**
  * Aggregates game results into per-batch statistics and checks the game's design targets.
  */
@@ -52,7 +53,8 @@ export function aggregateBatch(game, batch, results) {
     }
   }
 
-  return { batch, games: results.length, outcomes, lossReasons, metrics, series, decisionKinds };
+  const answers = aggregateAnswers(results);
+  return { batch, games: results.length, outcomes, lossReasons, metrics, series, decisionKinds, ...(Object.keys(answers.moves).length || Object.keys(answers.debrief).length ? { answers } : {}) };
 }
 
 function count(items) {

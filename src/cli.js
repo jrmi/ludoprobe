@@ -15,18 +15,25 @@ import { runBatch } from './runner.js';
 import { aggregateBatch, checkTargets, targetScore } from './stats.js';
 import { renderReport } from './report.js';
 import { advise } from './advisor.js';
-import { openaiClient } from './llm/openai.js';
-import { mockClient } from './llm/mock.js';
+import { openaiClient, openaiDecisionsClient } from './llm/openai.js';
+import { mockClient, mockDecisionsClient } from './llm/mock.js';
 import { createBudget, openaiSpendSince, BudgetExceeded } from './llm/budget.js';
 
 const HELP = `Usage:
-  playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai|mock] [--model gpt-5.4-mini]
+  playtester run --game <game module> [--batch <spec>]... [--games 200] [--llm openai-decisions|openai|mock|mock-decisions]
+                 [--model gpt-5.4-mini] [--decisions-model gpt-6-luna] [--no-text] [--no-ask] [--questionnaire]
                  [--reasoning low|medium|high] [--concurrency 4] [--advise] [--advisor-model <model>] [--option key=value]... [--out dir]
   playtester sweep --game <game module> --variants <file.json> [--batch <spec>]... [--games 200] [--only a,b] [--show win,turns]
   playtester report <run dir>
   playtester advise <run dir> --llm openai|mock [--model ...]
 
-Batch spec: <config>[:<role>=<player>,...][:<games>][:<name>]   (player: bot name, random or llm)`;
+Batch spec: <config>[:<role>=<player>,...][:<games>][:<name>]   (player: bot name, random or llm)
+
+LLM modes: openai-decisions = OpenAI Decisions API (gpt-6-luna), much cheaper and faster, input tokens only, no reason per move
+           (debriefs and advice still use --model through the Responses API; --no-text skips them);
+           side questions (fun, difficulty, tension, obvious, winning + the game's own) ride with every move: per-turn curves
+           in the report (--no-ask to drop them); --questionnaire adds a closed end-of-game questionnaire;
+           openai = Responses API (--model), a written reason and memo for every move, more expensive.`;
 
 function parseArgs(argv) {
   const args = { _: [], batch: [], option: [] };
@@ -76,10 +83,21 @@ async function getBudget() {
 async function makeLlm(args, model = args.model) {
   if (!args.llm) return null;
   if (args.llm === 'mock') return mockClient();
+  if (args.llm === 'mock-decisions') return withQuestions(mockDecisionsClient(), args);
+  if (args.llm === 'openai-decisions') {
+    // Moves through the Decisions API; debriefs and advice (free text) through the Responses API unless --no-text.
+    const textClient = args['no-text'] ? null : openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
+    return withQuestions(openaiDecisionsClient({ model: args['decisions-model'] ?? process.env.PLAYTESTER_DECISIONS_MODEL ?? 'gpt-6-luna', cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget(), textClient }), args);
+  }
   if (args.llm === 'openai') {
     return openaiClient({ model: model ?? process.env.PLAYTESTER_MODEL ?? 'gpt-5.4-mini', reasoningEffort: args.reasoning, cacheDir: args['no-cache'] ? null : resolve('.playtest-cache'), budget: await getBudget() });
   }
-  throw new Error(`Unknown --llm ${args.llm} (openai or mock)`);
+  throw new Error(`Unknown --llm ${args.llm} (openai, openai-decisions, mock or mock-decisions)`);
+}
+
+/** Decisions mode: side questions with every move (default, --no-ask to drop them), end questionnaire with --questionnaire. */
+function withQuestions(client, args) {
+  return Object.assign(client, { askMoves: !args['no-ask'], askDebrief: Boolean(args.questionnaire) });
 }
 
 function parseBatch(spec, game, defaultGames) {

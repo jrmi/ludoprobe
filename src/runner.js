@@ -22,10 +22,11 @@ export async function playGame(game, { seed, config, players: specs, llm, option
     const player = players[decision.role];
     if (!player) throw new Error(`No player for role "${decision.role}"`);
     const ids = decision.options.map((option) => option.id);
-    const { choice, reason, fallback } = await player.choose(decision, { history: [...history] });
+    const { choice, reason, fallback, answers } = await player.choose(decision, { history: [...history] });
     if (!ids.includes(choice)) throw new Error(`Illegal choice "${choice}" for ${decision.role}/${decision.kind}`);
     const record = { turn: decision.turn, role: decision.role, kind: decision.kind, options: ids.length, choice, index: ids.indexOf(choice), label: decision.options[ids.indexOf(choice)].label };
     if (reason) record.reason = reason;
+    if (answers) record.answers = answers;
     if (fallback) record.fallback = true;
     // For non-bot players, note what the reference bot would have played.
     const bot = reference[decision.role];

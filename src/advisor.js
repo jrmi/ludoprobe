@@ -17,6 +17,7 @@ export async function advise({ llm, game, aggregates, checks, debriefs }) {
     outcomes: agg.outcomes,
     lossReasons: agg.lossReasons,
     metrics: Object.fromEntries(Object.entries(agg.metrics).filter(([, m]) => m.n).map(([key, m]) => [key, { mean: round(m.mean), p10: m.p10, median: m.median, p90: m.p90 }])),
+    ...(agg.answers ? { llmAnswers: agg.answers } : {}),
     decisions: Object.fromEntries(Object.entries(agg.decisionKinds).map(([key, d]) => [key, { perGame: round(d.count / agg.games), avgOptions: round(d.options / d.count), forced: d.forced, botAgreement: d.compared ? round(d.agree / d.compared) : undefined }])),
   }));
   const user = [

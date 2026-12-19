@@ -85,11 +85,34 @@ ${allKeys.map((key) => `<tr><td>${esc(metricDef[key].label)}</td>${aggregates.ma
 ${aggregates.flatMap((a) => Object.entries(a.decisionKinds).map(([kind, d]) => `<tr><td>${esc(a.batch.name)}</td><td>${esc(kind)}</td><td class="num">${fmt(d.count / a.games, 1)}</td><td class="num">${fmt(d.options / d.count, 1)}</td><td class="num">${pct(d.forced / d.count)}</td><td class="num">${d.compared ? pct(d.agree / d.compared) : '–'}</td></tr>`)).join('')}
 </tbody></table>`);
 
+  // Answers to the side questions asked through the Decisions API (src/questions.js)
+  const withAnswers = aggregates.map((a, i) => [a, i]).filter(([a]) => a.answers);
+  if (withAnswers.length) {
+    const cell = (e) => (!e || !e.n ? '–' : e.choices ? Object.entries(e.choices).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${esc(k)} ${pct(v / e.n)}`).join(', ') : fmt(e.mean, 2));
+    const kinds = [...new Set(withAnswers.flatMap(([a]) => Object.values(a.answers.moves).flatMap((q) => Object.keys(q.byKind))))];
+    const maxTurn = Math.max(0, ...withAnswers.flatMap(([a]) => Object.values(a.answers.moves).map((q) => q.byTurn.length)));
+    const turns = Array.from({ length: Math.min(maxTurn, 20) }, (_, t) => t);
+    sections.push(`<h2>LLM players' answers (Decisions API)</h2>
+<p class="note">Questions asked to LLM players alongside each move, in the same request. Yes/no questions: mean probability of "yes" (0–1). Scales: mean level (1 = lowest). Late turns only count long games.</p>
+${withAnswers.some(([a]) => Object.keys(a.answers.moves).length) ? `<h3>At each move</h3><table><thead><tr><th>Batch</th><th>Question</th><th class="num">Answers</th><th class="num">Mean</th>${kinds.map((k) => `<th class="num">${esc(k)}</th>`).join('')}</tr></thead><tbody>
+${withAnswers.flatMap(([a, i]) => Object.entries(a.answers.moves).map(([name, q]) => `<tr><td>${swatch(i)}${esc(a.batch.name)}</td><td>${esc(name)}</td><td class="num">${q.n}</td><td class="num">${cell(q)}</td>${kinds.map((k) => `<td class="num">${cell(q.byKind[k])}</td>`).join('')}</tr>`)).join('')}
+</tbody></table>
+<h3>Curves by turn</h3><p class="note">One chart per question; one line per batch. Scales are shown on their own levels, yes/no questions as a probability.</p><div class="grid3">
+${[...new Set(withAnswers.flatMap(([a]) => Object.keys(a.answers.moves)))].map((name) => `<figure><figcaption>${esc(name)}</figcaption>${answerChart(withAnswers, name)}</figure>`).join('')}
+</div>
+<details><summary>Table by turn</summary><table><thead><tr><th>Batch</th><th>Question</th>${turns.map((t) => `<th class="num">T${t + 1}</th>`).join('')}</tr></thead><tbody>
+${withAnswers.flatMap(([a, i]) => Object.entries(a.answers.moves).map(([name, q]) => `<tr><td>${swatch(i)}${esc(a.batch.name)}</td><td>${esc(name)}</td>${turns.map((t) => `<td class="num">${cell(q.byTurn[t])}</td>`).join('')}</tr>`)).join('')}
+</tbody></table></details>` : ''}
+${withAnswers.some(([a]) => Object.keys(a.answers.debrief).length) ? `<h3>End-of-game questionnaire</h3><table><thead><tr><th>Batch</th><th>Question</th><th class="num">Answers</th><th class="num">Mean</th></tr></thead><tbody>
+${withAnswers.flatMap(([a, i]) => Object.entries(a.answers.debrief).map(([name, q]) => `<tr><td>${swatch(i)}${esc(a.batch.name)}</td><td>${esc(name)}</td><td class="num">${q.n}</td><td class="num">${cell(q)}</td></tr>`)).join('')}
+</tbody></table>` : ''}`);
+  }
+
   // LLM reasons and debriefs
   const llmGames = results.filter((r) => Object.values(r.players).some((p) => p.startsWith('llm')));
   if (llmGames.length) {
-    const debriefs = llmGames.flatMap((r) => Object.entries(r.debriefs ?? {}).map(([role, d]) => ({ role, seed: r.seed, outcome: r.outcome, reason: r.reason, ...d })));
-    sections.push(`<h2>LLM player debriefs</h2>
+    const debriefs = llmGames.flatMap((r) => Object.entries(r.debriefs ?? {}).map(([role, d]) => ({ role, seed: r.seed, outcome: r.outcome, reason: r.reason, ...d }))).filter((d) => d.error || d.suggestions);
+    sections.push(`<h2>LLM player debriefs</h2>${debriefs.length ? '' : '<p class="note">No written debrief in this run.</p>'}
 ${debriefs.map((d) => d.error ? `<p class="note">Game ${esc(d.seed)} (${esc(d.role)}): error ${esc(d.error)}</p>` : `<div class="finding"><h3>${esc(d.role)} · game ${esc(d.seed)} · ${esc(d.outcome)} (${esc(d.reason)}) · fun ${esc(d.fun)}/5</h3>
 <p><b>Tension:</b> ${esc(d.tension)}</p><p><b>Interesting decisions:</b> ${esc(d.interesting_decisions)}</p><p><b>Boring or obvious:</b> ${esc(d.boring_or_obvious)}</p><p><b>Dominant strategy:</b> ${esc(d.dominant_strategy)}</p>
 ${d.confusing_rules?.length ? `<p><b>Confusing rules:</b></p><ul>${d.confusing_rules.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -234,6 +257,34 @@ function rangeChart(aggregates, key, targets) {
     svg += `<line x1="${x(s.mean)}" x2="${x(s.mean)}" y1="${y - 6}" y2="${y + 6}" stroke="var(--ink)" stroke-width="2"/>`;
     svg += `<circle cx="${x(s.median)}" cy="${y}" r="4.5" fill="var(--b${i})" stroke="var(--surface)" stroke-width="2"/>`;
     svg += `<rect x="0" y="${y - 9}" width="${w}" height="18" fill="transparent"><title>${esc(a.batch.name)} · mean ${fmt(s.mean)} · median ${fmt(s.median)} · 10–90%: ${fmt(s.p10)}–${fmt(s.p90)} · n = ${s.n}</title></rect>`;
+  });
+  return `${svg}</svg>`;
+}
+
+/** Per-turn curve of one side question; `withAnswers` = [[aggregate, batch index]]. Turns answered fewer than 3 times are left out. */
+function answerChart(withAnswers, name) {
+  const w = 300;
+  const h = 170;
+  const pad = { l: 30, r: 10, t: 8, b: 22 };
+  const lines = withAnswers.map(([a]) => (a.answers.moves[name]?.byTurn ?? []).map((e) => (e && e.n >= 3 && e.mean !== null ? e : null)));
+  const values = lines.flat().filter(Boolean).map((e) => e.mean);
+  if (!values.length) return '<p class="note">no numeric answers</p>';
+  const isProbability = values.every((v) => v <= 1);
+  const [minY, maxY] = isProbability ? [0, 1] : [1, Math.max(5, Math.ceil(Math.max(...values)))];
+  const maxTurn = Math.max(1, ...lines.map((l) => l.length));
+  const x = (t) => pad.l + (t / Math.max(1, maxTurn - 1)) * (w - pad.l - pad.r);
+  const y = (v) => h - pad.b - ((v - minY) / (maxY - minY)) * (h - pad.t - pad.b);
+  let svg = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(name)} per turn">`;
+  const ticks = isProbability ? [0, 0.25, 0.5, 0.75, 1] : niceTicks(maxY, minY);
+  for (const v of ticks) svg += `<line class="gridline" x1="${pad.l}" x2="${w - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${pad.l - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let t = 0; t < maxTurn; t += Math.ceil(maxTurn / 8)) svg += `<text x="${x(t)}" y="${h - 6}" text-anchor="middle">T${t + 1}</text>`;
+  lines.forEach((line, k) => {
+    const i = withAnswers[k][1];
+    const points = line.map((e, t) => (e ? `${x(t)},${y(e.mean)}` : null)).filter(Boolean);
+    svg += `<polyline points="${points.join(' ')}" fill="none" stroke="var(--b${i})" stroke-width="2" stroke-linejoin="round"/>`;
+    line.forEach((e, t) => {
+      if (e) svg += `<circle cx="${x(t)}" cy="${y(e.mean)}" r="6" fill="transparent"><title>${esc(withAnswers[k][0].batch.name)} · turn ${t + 1}: ${fmt(e.mean, 2)} (n = ${e.n})</title></circle>`;
+    });
   });
   return `${svg}</svg>`;
 }

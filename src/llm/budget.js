@@ -13,6 +13,9 @@ export const PRICES = {
   'gpt-5.4-mini': [0.75, 0.075, 4.5],
   'gpt-5.4-nano': [0.2, 0.02, 1.25],
   'gpt-5.4': [2.5, 0.25, 15],
+  // Decisions API (POST /v1/decisions): input only, no output-token charge.
+  // Cache writes are billed at the "standard prompt caching rates" (not published in the guide): counted here as uncached input.
+  'decisions:gpt-6-luna': [0.1, 0.01, 0],
 };
 
 export class BudgetExceeded extends Error {}
